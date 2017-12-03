@@ -20,8 +20,6 @@ A `Type(bool)` validator is automatically added to the validators option.
 from lupin.fields import Bool
 
 field = Bool()
-assert field.load(True) == True
-assert field.dump(True) == True
 ```
 
 ### Constant
@@ -76,8 +74,6 @@ A `Type(float)` validator is automatically added to the validators option.
 from lupin.fields import Float
 
 field = Float()
-assert field.load(1.0) == 1.0
-assert field.dump(1.0) == 1.0
 ```
 
 ### Int
@@ -89,8 +85,6 @@ A `Type(int)` validator is automatically added to the validators option.
 from lupin.fields import Int
 
 field = Int()
-assert field.load(1) == 1
-assert field.dump(1) == 1
 ```
 
 ### List
@@ -103,8 +97,6 @@ A `Type(list)` validator is automatically added to the validators option.
 from lupin.fields import Int, List
 
 field = List(Int())
-assert field.load([1]) == [1]
-assert field.dump([1]) == [1]
 ```
 
 ### Number
@@ -116,8 +108,135 @@ A `Type(numbers.Number)` validator is automatically added to the validators opti
 from lupin.fields import Number
 
 field = Number()
-assert field.load(1) == 1
-assert field.dump(1) == 1
+```
+
+### Object
+
+Field used for nested objects.  
+It uses another mapping to do the dumping and loading of the nested object.  
+A `Type(dict)` valyyidator is automatically added to the validators option.
+
+```python
+from lupin import Mapping, Schema
+from lupin.fields import Object, Int
+
+class User:
+    def __init__(self, id):
+        self.id = id
+
+user_mapping = Mapping(User, Schema({
+    "id": Int()
+}))
+
+user = User(1)
+field = Object(user_mapping)
+
+assert field.dump(user) == {
+    "id": 1
+}
+
+loader_user = field.load({"id": 1})
+assert isinstance(loader_user, User)
+assert loader_user.id == 1
+```
+
+### PolymorphicList
+
+Field used to handle a list containing different type of objects.  
+A `Type(list)` validator is automatically added to the validators option.
+
+```python
+from datetime import datetime
+from lupin import Mapper, Schema, fields as f
+from models import Artist, Diamond, Painting, Thief
+
+leonardo = Artist(name="Leonardo da Vinci", birth_date=datetime(1452, 4, 15))
+mona_lisa = Painting(name="Mona Lisa", author=leonardo)
+arsene = Thief(name="Arsène Lupin", stolen_items=[mona_lisa])
+
+
+mapper = Mapper()
+
+artist_mapping = mapper.register(Artist, Schema({
+    "name": f.String(),
+    "birthDate": f.DateTime(binding="birth_date", format="%Y-%m-%d")
+}))
+
+diamond_mapping = mapper.register(Diamond, Schema({
+    "carat": f.Field(),
+    "type": f.Constant("diamond")  # this will be used to know which mapping to use while loading JSON
+}))
+
+painting_mapping = mapper.register(Painting, Schema({
+    "name": f.String(),
+    "type": f.Constant("painting"),
+    "author": f.Object(artist_mapping)
+}))
+
+# Use `PolymorphicList` for `stolen_items`
+thief_mapping = mapper.register(Thief, Schema({
+    "name": f.String(),
+    "stolenItems": f.PolymorphicList(on="type",  # JSON key to lookup for the polymorphic type
+                                     binding="stolen_items",
+                                     mappings={
+                                         "painting": painting_mapping,  # if `type == "painting"` then use painting_mapping
+                                         "diamond": diamond_mapping  # if `type == "diamond"` then use diamond_mapping
+                                     })
+}))
+
+
+diamond = Diamond(carat=20)
+arsene.stolen_items.append(diamond)
+
+data = mapper.dump(arsene)
+assert data == {
+    "name": "Arsène Lupin",
+    "stolenItems": [
+        {
+            "name": "Mona Lisa",
+            "type": "painting",
+            "author": {
+                "name": "Leonardo da Vinci",
+                "birthDate": "1452-04-15"
+            }
+        },
+        {
+            "carat": 20,
+            "type": "diamond"
+        }
+    ]
+}
+
+thief = mapper.load(data, thief_mapping)
+assert isinstance(thief.stolen_items[0], Painting)
+assert isinstance(thief.stolen_items[1], Diamond)
+```
+
+### PolymorphicObject
+
+Field used to handle attributes that can be of different type.  
+A `Type(dict)` validator is automatically added to the validators option.  
+It works exactly as a `PolymorphicList` you need to pass mappings to the field in order to let him know how to decide the object type to be loaded. 
+
+```python
+from lupin.fields import PolymorphicObject
+
+field = PolymorphicObject(on="type",
+                          mappings={
+                              "jewel": jewel_mapping,
+                              "painting": painting_mapping
+                          })
+```
+
+### String
+
+Field used to dump and load strings.  
+A `Type(str)` validator is automatically added to the validators option.
+
+```python
+from lupin.fields import String
+
+field = String()
 ```
 
 
